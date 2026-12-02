@@ -89,6 +89,17 @@ print("Trenutno vreme: ",current_time)
 interval = timedelta(minutes=15)  # Interval od 15 minuta
 
 while True:
+    # ===== CHANGED (fix: replay ran into the future) =====
+    # PREVIOUS VERSION: this check did not exist.
+    # WHY: the replay starts 1 day in the past and moves 15 min forward every 30 s (accelerated replay for demos).
+    #      After ~48 min it reached the present and kept going into the future, where USGS returns no data.
+    #      Now: replay fast until we catch up with real time, then wait for each 15-min window to really finish.
+    if current_time + interval > datetime.utcnow():
+        print("Caught up with real time, waiting for the next window...")
+        time.sleep(60)
+        continue
+    # ===== END CHANGED =====
+
     # Postavljanje start i end vremena
     start_time = current_time.strftime("%Y-%m-%dT%H:%M:%S")
     end_time = (current_time + interval).strftime("%Y-%m-%dT%H:%M:%S")

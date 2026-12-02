@@ -41,12 +41,36 @@ feature_cols = ["source_depth_km", "source_gap_deg","source_latitude", "source_l
 label_col = "source_magnitude"
 
 # Zadržavamo samo potrebne kolone
-df = df.select(*(feature_cols + [label_col]))
+# ===== CHANGED (fix: data leakage) =====
+# PREVIOUS VERSION:
+#   df = df.select(*(feature_cols + [label_col]))
+# WHY: we also keep "source_id" so we can remove duplicate rows of the same earthquake below.
+df = df.select(*(["source_id"] + feature_cols + [label_col]))
+# ===== END CHANGED =====
 
 #proveriti ovo
 for col_name in feature_cols + [label_col]:
-    df = df.withColumn(col_name, when(col(col_name).rlike("^\d+(\.\d+)?$"), col(col_name).cast("float")).otherwise(None))
+    # ===== CHANGED (fix: negative coordinates were dropped) =====
+    # PREVIOUS VERSION:
+    #   df = df.withColumn(col_name, when(col(col_name).rlike("^\d+(\.\d+)?$"), col(col_name).cast("float")).otherwise(None))
+    # WHY: the old regex had no minus sign, so negative latitude/longitude (e.g. -118.2, all of the USA)
+    #      became NULL and those rows were removed by dropna(). "-?" allows an optional minus sign.
+    #      Also added the r"" prefix (raw string) so Python doesn't warn about "\d".
+    df = df.withColumn(col_name, when(col(col_name).rlike(r"^-?\d+(\.\d+)?$"), col(col_name).cast("float")).otherwise(None))
+    # ===== END CHANGED =====
+
+# ===== CHANGED (fix: data leakage) =====
+# PREVIOUS VERSION:
+#   df = df.dropna()
+# WHY: STEAD has one row per station recording, so the same earthquake appears many times with identical
+#      features and magnitude. With randomSplit, copies landed in both train and test, so the model was
+#      tested on rows it had already seen -> inflated RMSE/MAE/R2. Keeping one row per earthquake fixes this.
+print(f"Rows before cleaning: {df.count()}")
 df = df.dropna()
+print(f"Rows after dropna (one row per station recording): {df.count()}")
+df = df.dropDuplicates(["source_id"]).drop("source_id")
+print(f"Rows after dropDuplicates (one row per earthquake): {df.count()}")
+# ===== END CHANGED =====
 
 print("✅ Data prepared for training")
 
